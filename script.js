@@ -2,7 +2,7 @@
 
 // ==================== ДАННЫЕ ====================
 
-const BOARD_DATA = [
+const BASE_CELLS = [
   {
     name: "🚀 СТАРТ",
     type: "start",
@@ -279,6 +279,32 @@ const BOARD_DATA = [
     sector: "Спецклетка"
   }
 ];
+
+// 40 клеток как в оригинальной Монополии: старт слева сверху, ход против часовой стрелки.
+const BOARD_DATA = (() => {
+  const base = BASE_CELLS;
+  const pick = t => base.find(c => c.type === t);
+  const comps = base.filter(c => c.type === "company");
+  const extra = [
+    [80, "CISCO", "Какое устройство соединяет сети и маршрутизирует пакеты?", ["A) Хаб", "B) Роутер", "C) Монитор", "D) Принтер"], "B"],
+    [180, "ORACLE", "Какой язык используется для запросов к базам данных?", ["A) SQL", "B) HTML", "C) CSS", "D) PNG"], "A"],
+    [260, "GOOGLE", "Что означает аббревиатура URL?", ["A) Адрес ресурса в сети", "B) Тип процессора", "C) Формат файла", "D) Язык кода"], "A"],
+    [300, "MICROSOFT", "Какая клавиша обычно копирует выделенное вместе с Ctrl?", ["A) V", "B) X", "C) C", "D) Z"], "C"],
+    [340, "META", "Сколько байт в одном килобайте (по стандарту 1024)?", ["A) 100", "B) 512", "C) 1000", "D) 1024"], "D"],
+    [380, "AMAZON", "Что такое облачное хранилище?", ["A) Хранение данных на удалённых серверах", "B) Тип монитора", "C) Вид кабеля", "D) Антивирус"], "A"]
+  ].map(([price, name, q, opts, ans]) => {
+    const near = comps.reduce((a, c) => Math.abs(c.price - price) < Math.abs(a.price - price) ? c : a);
+    return { name, type: "company", price, rent: Math.floor(price / 4), color: near.color, sector: near.sector, q, opts, ans };
+  });
+  const all = comps.concat(extra).sort((a, b) => a.price - b.price);
+  const layout = ["start","c","treasury","c","tax","opensource","c","chance","c","c",
+    "sandbox","c","vpn","c","c","c","c","treasury","c","c",
+    "hackathon","c","chance","c","c","c","c","c","bug","c",
+    "ddos","c","c","treasury","c","c","chance","c","tax","c"];
+  let k = 0;
+  return layout.map(t => t === "c" ? all[k++] : pick(t));
+})();
+
 // ===== Поле как в оригинальной Монополии: 40 клеток =====
 (function expandBoard() {
   const by = n => BOARD_DATA.find(c => c.name === n);
