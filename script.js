@@ -2,7 +2,7 @@
 
 // ==================== ДАННЫЕ ====================
 
-const BASE_CELLS = [
+const BOARD_DATA = [
   {
     name: "🚀 СТАРТ",
     type: "start",
@@ -280,61 +280,6 @@ const BASE_CELLS = [
   }
 ];
 
-// 40 клеток как в оригинальной Монополии: старт слева сверху, ход против часовой стрелки.
-const BOARD_DATA = (() => {
-  const base = BASE_CELLS;
-  const pick = t => base.find(c => c.type === t);
-  const comps = base.filter(c => c.type === "company");
-  const extra = [
-    [80, "CISCO", "Какое устройство соединяет сети и маршрутизирует пакеты?", ["A) Хаб", "B) Роутер", "C) Монитор", "D) Принтер"], "B"],
-    [180, "ORACLE", "Какой язык используется для запросов к базам данных?", ["A) SQL", "B) HTML", "C) CSS", "D) PNG"], "A"],
-    [260, "GOOGLE", "Что означает аббревиатура URL?", ["A) Адрес ресурса в сети", "B) Тип процессора", "C) Формат файла", "D) Язык кода"], "A"],
-    [300, "MICROSOFT", "Какая клавиша обычно копирует выделенное вместе с Ctrl?", ["A) V", "B) X", "C) C", "D) Z"], "C"],
-    [340, "META", "Сколько байт в одном килобайте (по стандарту 1024)?", ["A) 100", "B) 512", "C) 1000", "D) 1024"], "D"],
-    [380, "AMAZON", "Что такое облачное хранилище?", ["A) Хранение данных на удалённых серверах", "B) Тип монитора", "C) Вид кабеля", "D) Антивирус"], "A"]
-  ].map(([price, name, q, opts, ans]) => {
-    const near = comps.reduce((a, c) => Math.abs(c.price - price) < Math.abs(a.price - price) ? c : a);
-    return { name, type: "company", price, rent: Math.floor(price / 4), color: near.color, sector: near.sector, q, opts, ans };
-  });
-  const all = comps.concat(extra).sort((a, b) => a.price - b.price);
-  const layout = ["start","c","treasury","c","tax","opensource","c","chance","c","c",
-    "sandbox","c","vpn","c","c","c","c","treasury","c","c",
-    "hackathon","c","chance","c","c","c","c","c","bug","c",
-    "ddos","c","c","treasury","c","c","chance","c","tax","c"];
-  let k = 0;
-  return layout.map(t => t === "c" ? all[k++] : pick(t));
-})();
-
-// ===== Поле как в оригинальной Монополии: 40 клеток =====
-(function expandBoard() {
-  const by = n => BOARD_DATA.find(c => c.name === n);
-  const sp = t => BOARD_DATA.find(c => c.type === t);
-  const co = (name, price, color, sector, q, opts, ans) =>
-    ({ name, type: "company", price, rent: Math.round(price / 4), color, sector, q, opts, ans });
-  const extra = {
-    "SONY": co("SONY", 150, "#ff69b4", "Игры", "Что означает аббревиатура GPU?", ["A) Звуковая карта", "B) Блок питания", "C) Графический процессор", "D) Оперативная память"], "C"),
-    "NINTENDO": co("NINTENDO", 170, "#ff69b4", "Игры", "Сколько байт в одном килобайте (двоичный стандарт)?", ["A) 100", "B) 512", "C) 1000", "D) 1024"], "D"),
-    "VALVE": co("VALVE", 250, "#ff69b4", "Игры", "Какой протокол защищает передачу данных в браузере (замок в адресной строке)?", ["A) HTTP", "B) HTTPS", "C) FTP", "D) SMTP"], "B"),
-    "EA": co("EA", 360, "#ff69b4", "Игры", "Какой оператор SQL выбирает данные из таблицы?", ["A) SELECT", "B) DROP", "C) ALTER", "D) GRANT"], "A"),
-    "AWS": co("AWS", 300, "#00ced1", "Облако", "Какая модель облака выдаёт виртуальную машину по запросу?", ["A) IaaS", "B) SaaS", "C) DaaS", "D) BaaS"], "A"),
-    "GOOGLE CLOUD": co("GOOGLE CLOUD", 320, "#00ced1", "Облако", "Что делает DNS?", ["A) Сжимает архивы", "B) Печатает документы", "C) Преобразует доменные имена в IP-адреса", "D) Шифрует диск"], "C"),
-    "AZURE": co("AZURE", 340, "#00ced1", "Облако", "Какой язык разметки описывает структуру веб-страницы?", ["A) CSS", "B) SQL", "C) Python", "D) HTML"], "D")
-  };
-  const order = [
-    "#start", "HONOR", "#treasury", "XIAOMI", "#tax", "SAMSUNG", "LENOVO", "#chance", "AMD", "INTEL",
-    "#sandbox", "RED HAT", "#vpn", "UBUNTU", "CISCO", "SONY", "KASPERSKY", "#treasury", "HUAWEI", "NINTENDO",
-    "#hackathon", "YANDEX", "#chance", "VK TECH", "OZON", "VALVE", "#ddos", "ORACLE", "MICROSOFT", "#treasury",
-    "#opensource", "IBM", "NVIDIA", "AWS", "#chance", "GOOGLE CLOUD", "AZURE", "#bug", "APPLE", "EA"
-  ];
-  const list = order.map(k => {
-    const base = k[0] === "#" ? sp(k.slice(1)) : (by(k) || extra[k]);
-    if (!base) throw new Error("Нет клетки: " + k);
-    return { ...base };
-  });
-  BOARD_DATA.splice(0, BOARD_DATA.length, ...list);
-})();
-
-
 const PLAYER_COLORS = [
   "#ff5555",
   "#4488ff",
@@ -354,6 +299,22 @@ const SAVE_VERSION = 2;
 
 const GRID_COLS = 11;
 const GRID_ROWS = 11;
+(function padBoard() {
+  const TARGET = 40;
+  const tpl = BOARD_DATA.filter(c => c.type !== "start");
+  const kinds = {};
+  tpl.forEach(c => { (kinds[c.type] = kinds[c.type] || []).push(c); });
+  const companies = kinds.company || [];
+  let n = 0;
+  while (BOARD_DATA.length < TARGET) {
+    const src = companies[n % companies.length];
+    const copy = Object.assign({}, src, { name: src.name + " " + (Math.floor(n / companies.length) + 2) });
+    const at = Math.min(BOARD_DATA.length - 1, 2 + n * 3);
+    BOARD_DATA.splice(at, 0, copy);
+    n++;
+  }
+})();
+
 const BOARD_SIZE = BOARD_DATA.length;
 
 const SECTOR_COUNTS = BOARD_DATA.reduce((counts, cell) => {
@@ -364,13 +325,12 @@ const SECTOR_COUNTS = BOARD_DATA.reduce((counts, cell) => {
   return counts;
 }, {});
 
-// Против часовой стрелки от верхнего левого угла.
-const GRID_POSITIONS = Array.from({ length: 40 }, (_, i) => {
-  if (i <= 10) return [0, i];
-  if (i <= 20) return [i - 10, 10];
-  if (i <= 30) return [10, 30 - i];
-  return [40 - i, 0];
-});
+// Старт слева сверху, движение против часовой стрелки: вниз по левой стороне.
+const GRID_POSITIONS = [];
+for (let row = 0; row < GRID_ROWS; row++) GRID_POSITIONS.push([0, row]);
+for (let col = 1; col < GRID_COLS; col++) GRID_POSITIONS.push([col, GRID_ROWS - 1]);
+for (let row = GRID_ROWS - 2; row >= 0; row--) GRID_POSITIONS.push([GRID_COLS - 1, row]);
+for (let col = GRID_COLS - 2; col >= 1; col--) GRID_POSITIONS.push([col, 0]);
 
 const CHANCE_EVENTS = [
   ["💾 Утечка данных: −$150", -150],
@@ -1380,37 +1340,7 @@ async function playTurn(asAI = false) {
   }
 }
 
-function aiSmartPrep() {
-  try {
-    if (!state || state.gameOver) return;
-    const p = currentPlayer();
-    if (!p || !p.isAI || p.bankrupt) return;
-    const inMono = ci => checkMonopoly(p.id, BOARD_DATA[ci].sector);
-    const reserve = 250;
-    p.companies
-      .filter(ci => state.mortgagedCells[ci])
-      .sort((a, b) => BOARD_DATA[b].price - BOARD_DATA[a].price)
-      .forEach(ci => {
-        const cost = Math.floor(BOARD_DATA[ci].price * 0.6);
-        if (p.money - cost >= reserve) {
-          p.money -= cost;
-          delete state.mortgagedCells[ci];
-          addLog(`🏦 ${p.name} выкупил ${BOARD_DATA[ci].name}.`);
-        }
-      });
-    if (p.money < 80) {
-      const c = p.companies
-        .filter(ci => !state.mortgagedCells[ci])
-        .sort((a, b) => (inMono(a) - inMono(b)) || (BOARD_DATA[a].price - BOARD_DATA[b].price));
-      if (c.length) mortgageCompany(p, c[0]);
-    }
-  } catch (err) {
-    console.error(err);
-  }
-}
-
 function scheduleAI(delay = 700) {
-  aiSmartPrep();
   clearTimeout(aiTimer);
   aiTimer = null;
 
