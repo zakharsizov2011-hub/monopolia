@@ -326,8 +326,8 @@ const START_BONUS = 200;
 const SAVE_KEY = "it_monopoly_save";
 const SAVE_VERSION = 2;
 
-const GRID_COLS = 9;
-const GRID_ROWS = 8;
+const GRID_COLS = 11;
+const GRID_ROWS = 11;
 const BOARD_SIZE = BOARD_DATA.length;
 
 const SECTOR_COUNTS = BOARD_DATA.reduce((counts, cell) => {
@@ -338,29 +338,13 @@ const SECTOR_COUNTS = BOARD_DATA.reduce((counts, cell) => {
   return counts;
 }, {});
 
-// По часовой стрелке от нижнего правого угла.
+// Против часовой стрелки от верхнего левого угла.
 const GRID_POSITIONS = Array.from({ length: 40 }, (_, i) => {
   if (i <= 10) return [0, i];
   if (i <= 20) return [i - 10, 10];
   if (i <= 30) return [10, 30 - i];
   return [40 - i, 0];
 });
-
-for (let col = GRID_COLS - 1; col >= 0; col--) {
-  GRID_POSITIONS.push([col, GRID_ROWS - 1]);
-}
-
-for (let row = GRID_ROWS - 2; row >= 0; row--) {
-  GRID_POSITIONS.push([0, row]);
-}
-
-for (let col = 1; col < GRID_COLS; col++) {
-  GRID_POSITIONS.push([col, 0]);
-}
-
-for (let row = 1; row < GRID_ROWS - 1; row++) {
-  GRID_POSITIONS.push([GRID_COLS - 1, row]);
-}
 
 const CHANCE_EVENTS = [
   ["💾 Утечка данных: −$150", -150],
