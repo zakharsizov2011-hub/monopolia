@@ -279,6 +279,35 @@ const BOARD_DATA = [
     sector: "Спецклетка"
   }
 ];
+// ===== Поле как в оригинальной Монополии: 40 клеток =====
+(function expandBoard() {
+  const by = n => BOARD_DATA.find(c => c.name === n);
+  const sp = t => BOARD_DATA.find(c => c.type === t);
+  const co = (name, price, color, sector, q, opts, ans) =>
+    ({ name, type: "company", price, rent: Math.round(price / 4), color, sector, q, opts, ans });
+  const extra = {
+    "SONY": co("SONY", 150, "#ff69b4", "Игры", "Что означает аббревиатура GPU?", ["A) Звуковая карта", "B) Блок питания", "C) Графический процессор", "D) Оперативная память"], "C"),
+    "NINTENDO": co("NINTENDO", 170, "#ff69b4", "Игры", "Сколько байт в одном килобайте (двоичный стандарт)?", ["A) 100", "B) 512", "C) 1000", "D) 1024"], "D"),
+    "VALVE": co("VALVE", 250, "#ff69b4", "Игры", "Какой протокол защищает передачу данных в браузере (замок в адресной строке)?", ["A) HTTP", "B) HTTPS", "C) FTP", "D) SMTP"], "B"),
+    "EA": co("EA", 360, "#ff69b4", "Игры", "Какой оператор SQL выбирает данные из таблицы?", ["A) SELECT", "B) DROP", "C) ALTER", "D) GRANT"], "A"),
+    "AWS": co("AWS", 300, "#00ced1", "Облако", "Какая модель облака выдаёт виртуальную машину по запросу?", ["A) IaaS", "B) SaaS", "C) DaaS", "D) BaaS"], "A"),
+    "GOOGLE CLOUD": co("GOOGLE CLOUD", 320, "#00ced1", "Облако", "Что делает DNS?", ["A) Сжимает архивы", "B) Печатает документы", "C) Преобразует доменные имена в IP-адреса", "D) Шифрует диск"], "C"),
+    "AZURE": co("AZURE", 340, "#00ced1", "Облако", "Какой язык разметки описывает структуру веб-страницы?", ["A) CSS", "B) SQL", "C) Python", "D) HTML"], "D")
+  };
+  const order = [
+    "#start", "HONOR", "#treasury", "XIAOMI", "#tax", "SAMSUNG", "LENOVO", "#chance", "AMD", "INTEL",
+    "#sandbox", "RED HAT", "#vpn", "UBUNTU", "CISCO", "SONY", "KASPERSKY", "#treasury", "HUAWEI", "NINTENDO",
+    "#hackathon", "YANDEX", "#chance", "VK TECH", "OZON", "VALVE", "#ddos", "ORACLE", "MICROSOFT", "#treasury",
+    "#opensource", "IBM", "NVIDIA", "AWS", "#chance", "GOOGLE CLOUD", "AZURE", "#bug", "APPLE", "EA"
+  ];
+  const list = order.map(k => {
+    const base = k[0] === "#" ? sp(k.slice(1)) : (by(k) || extra[k]);
+    if (!base) throw new Error("Нет клетки: " + k);
+    return { ...base };
+  });
+  BOARD_DATA.splice(0, BOARD_DATA.length, ...list);
+})();
+
 
 const PLAYER_COLORS = [
   "#ff5555",
@@ -310,7 +339,12 @@ const SECTOR_COUNTS = BOARD_DATA.reduce((counts, cell) => {
 }, {});
 
 // По часовой стрелке от нижнего правого угла.
-const GRID_POSITIONS = [];
+const GRID_POSITIONS = Array.from({ length: 40 }, (_, i) => {
+  if (i <= 10) return [0, i];
+  if (i <= 20) return [i - 10, 10];
+  if (i <= 30) return [10, 30 - i];
+  return [40 - i, 0];
+});
 
 for (let col = GRID_COLS - 1; col >= 0; col--) {
   GRID_POSITIONS.push([col, GRID_ROWS - 1]);
@@ -890,7 +924,6 @@ function updateControls() {
 
   $("roll-btn").disabled = !humanTurn;
   $("skip-btn").disabled = !humanTurn;
-  $("trade-btn").disabled = !humanTurn;
 
   $("stats-btn").disabled = !ready;
   $("help-game-btn").disabled = !ready;
@@ -1309,11 +1342,6 @@ async function playTurn(asAI = false) {
   updateControls();
 
   try {
-    if (player.isAI) {
-      await aiManage(token, player);
-      assertSession(token);
-    }
-
     await animateDice(token);
 
     addLog(
@@ -1342,7 +1370,37 @@ async function playTurn(asAI = false) {
   }
 }
 
+function aiSmartPrep() {
+  try {
+    if (!state || state.gameOver) return;
+    const p = currentPlayer();
+    if (!p || !p.isAI || p.bankrupt) return;
+    const inMono = ci => checkMonopoly(p.id, BOARD_DATA[ci].sector);
+    const reserve = 250;
+    p.companies
+      .filter(ci => state.mortgagedCells[ci])
+      .sort((a, b) => BOARD_DATA[b].price - BOARD_DATA[a].price)
+      .forEach(ci => {
+        const cost = Math.floor(BOARD_DATA[ci].price * 0.6);
+        if (p.money - cost >= reserve) {
+          p.money -= cost;
+          delete state.mortgagedCells[ci];
+          addLog(`🏦 ${p.name} выкупил ${BOARD_DATA[ci].name}.`);
+        }
+      });
+    if (p.money < 80) {
+      const c = p.companies
+        .filter(ci => !state.mortgagedCells[ci])
+        .sort((a, b) => (inMono(a) - inMono(b)) || (BOARD_DATA[a].price - BOARD_DATA[b].price));
+      if (c.length) mortgageCompany(p, c[0]);
+    }
+  } catch (err) {
+    console.error(err);
+  }
+}
+
 function scheduleAI(delay = 700) {
+  aiSmartPrep();
   clearTimeout(aiTimer);
   aiTimer = null;
 
@@ -1378,528 +1436,6 @@ function scheduleAI(delay = 700) {
 
     void playTurn(true);
   }, delay);
-}
-
-// ==================== АУКЦИОН ====================
-
-const AUCTION_STEP = 10;
-
-function sectorCompanies(sector) {
-  return BOARD_DATA.map((c, i) => i).filter(i =>
-    BOARD_DATA[i].type === "company" && BOARD_DATA[i].sector === sector
-  );
-}
-
-function wouldCompleteSector(player, ci) {
-  const sector = BOARD_DATA[ci].sector;
-  const owned = player.companies.filter(x =>
-    BOARD_DATA[x].sector === sector && !state.mortgagedCells[x]
-  ).length;
-  return owned + 1 === SECTOR_COUNTS[sector];
-}
-
-function transferCompany(ci, from, to) {
-  from.companies = from.companies.filter(x => x !== ci);
-  to.companies.push(ci);
-  state.owners[ci] = to.id;
-}
-
-function aiAuctionLimit(player, ci) {
-  const cell = BOARD_DATA[ci];
-  let limit = cell.price * 0.9;
-
-  if (wouldCompleteSector(player, ci)) {
-    limit = cell.price * 1.6;
-  } else if (player.companies.some(x => BOARD_DATA[x].sector === cell.sector)) {
-    limit = cell.price * 1.1;
-  }
-
-  return Math.floor(Math.min(limit, player.money - 50));
-}
-
-// seller = null: аукцион свободной компании (участвуют все).
-// seller = игрок: он продаёт свою компанию и сам не торгуется.
-async function runAuction(token, seller, ci, cell) {
-  const start = Math.max(10, Math.floor(cell.price * 0.5));
-
-  let active = activePlayers().filter(p =>
-    (!seller || p.id !== seller.id) && p.money >= start
-  );
-
-  if (!active.length) {
-    addLog(`🔨 Аукцион ${cell.name}: нет участников.`);
-    return false;
-  }
-
-  addLog(`🔨 Аукцион: ${cell.name}, старт $${start}.`);
-  playSound("dice");
-
-  let high = 0;
-  let leader = null;
-  let raised = true;
-
-  while (raised && active.length) {
-    raised = false;
-
-    for (const p of [...active]) {
-      assertSession(token);
-
-      if (leader && leader.id === p.id) continue;
-
-      const minBid = leader ? high + AUCTION_STEP : start;
-
-      if (p.money < minBid) {
-        active = active.filter(x => x.id !== p.id);
-        continue;
-      }
-
-      let bid = 0;
-
-      if (p.isAI) {
-        const limit = aiAuctionLimit(p, ci);
-
-        if (limit >= minBid) {
-          bid = Math.min(
-            limit,
-            minBid + AUCTION_STEP * Math.floor(Math.random() * 3)
-          );
-        }
-
-        await wait(250, token);
-      } else {
-        const maxBid = p.money;
-
-        bid = await gameDialog(
-          token,
-          `🔨 АУКЦИОН: ${p.name}`,
-          `<div class="modal-color-bar" style="background:${cell.color}"></div>
-           <div class="modal-info">
-             Компания: ${escapeHTML(cell.name)}
-             (${escapeHTML(cell.sector)})<br>
-             Цена: $${cell.price}, аренда: $${cell.rent}<br>
-             Продавец: ${seller ? escapeHTML(seller.name) : "банк"}<br>
-             Текущая ставка: ${leader
-               ? `$${high} (${escapeHTML(leader.name)})`
-               : "нет"}<br>
-             Твой баланс: $${p.money}<br><br>
-             Твоя ставка (от $${minBid} до $${maxBid}):
-             <input type="number" id="auction-bid" class="bid-input"
-               min="${minBid}" max="${maxBid}" step="${AUCTION_STEP}"
-               value="${minBid}">
-           </div>
-           <div id="auction-warning" class="modal-warning"></div>`,
-          [
-            {
-              label: "[ СТАВКА ]",
-              kind: "primary",
-              value: () => {
-                const v = parseInt($("auction-bid").value, 10);
-
-                if (isNaN(v) || v < minBid || v > maxBid) {
-                  $("auction-warning").textContent =
-                    `Ставка должна быть от $${minBid} до $${maxBid}.`;
-                  return undefined;
-                }
-
-                return v;
-              }
-            },
-            { label: "[ ПАС ]", value: 0 }
-          ]
-        );
-      }
-
-      if (bid > 0) {
-        high = bid;
-        leader = p;
-        raised = true;
-        addLog(`💵 ${p.name} ставит $${bid}.`);
-      } else {
-        active = active.filter(x => x.id !== p.id);
-        addLog(`🙅 ${p.name} пасует.`);
-      }
-    }
-
-    if (leader && active.length === 1) break;
-  }
-
-  if (!leader) {
-    addLog(`🔨 Аукцион ${cell.name}: ставок нет.`);
-    return false;
-  }
-
-  if (seller) {
-    leader.money -= high;
-    seller.money += high;
-    transferCompany(ci, seller, leader);
-  } else {
-    buyCompany(leader, ci, high);
-  }
-
-  playSound("buy");
-  addLog(`🔨 ${leader.name} получает ${cell.name} за $${high}.`);
-  updateUI();
-
-  const text = `<div class="modal-info">
-    ${escapeHTML(cell.name)}: ${escapeHTML(leader.name)} платит $${high}.
-  </div>`;
-
-  await gameNotice(token, leader, "🔨 АУКЦИОН ВЫИГРАН", text);
-  if (seller) await gameNotice(token, seller, "🔨 КОМПАНИЯ ПРОДАНА", text);
-
-  await announceMonopoly(token, leader, cell.sector);
-  return true;
-}
-
-// ==================== ОБМЕН ====================
-
-function formatCompanyList(cis) {
-  return cis.length
-    ? cis.map(i => BOARD_DATA[i].name).join(", ")
-    : "—";
-}
-
-function tradeScore(p, other, getCis, giveCis, getMoney, giveMoney) {
-  let score = getMoney - giveMoney;
-
-  for (const ci of getCis) {
-    score += BOARD_DATA[ci].price * (state.mortgagedCells[ci] ? 0.5 : 1);
-  }
-
-  for (const ci of giveCis) {
-    score -= BOARD_DATA[ci].price * (state.mortgagedCells[ci] ? 0.5 : 1);
-  }
-
-  const complete = (list, sector) =>
-    list.filter(i =>
-      BOARD_DATA[i].sector === sector && !state.mortgagedCells[i]
-    ).length === SECTOR_COUNTS[sector];
-
-  for (const sector of Object.keys(SECTOR_COUNTS)) {
-    const before = complete(p.companies, sector);
-    const after = complete(
-      p.companies.filter(i => !giveCis.includes(i)).concat(getCis),
-      sector
-    );
-
-    if (!before && after) score += 300;
-    if (before && !after) score -= 300;
-
-    const oBefore = complete(other.companies, sector);
-    const oAfter = complete(
-      other.companies.filter(i => !getCis.includes(i)).concat(giveCis),
-      sector
-    );
-
-    if (!oBefore && oAfter) score -= 200;
-  }
-
-  return score;
-}
-
-// Возвращает текст ошибки или null.
-function validateOffer(o) {
-  const from = getPlayer(o.from);
-  const to = getPlayer(o.to);
-
-  if (!from || !to || from.id === to.id || from.bankrupt || to.bankrupt) {
-    return "Неверные участники обмена.";
-  }
-
-  if (
-    !Number.isInteger(o.giveMoney) || !Number.isInteger(o.getMoney) ||
-    o.giveMoney < 0 || o.getMoney < 0
-  ) {
-    return "Неверная сумма.";
-  }
-
-  if (!o.giveCis.every(ci => from.companies.includes(ci))) {
-    return "Игрок больше не владеет предложенной компанией.";
-  }
-
-  if (!o.getCis.every(ci => to.companies.includes(ci))) {
-    return "Партнёр больше не владеет запрошенной компанией.";
-  }
-
-  if (o.giveMoney > from.money) return `У ${from.name} не хватает денег.`;
-  if (o.getMoney > to.money) return `У ${to.name} не хватает денег.`;
-
-  if (!(o.giveCis.length || o.giveMoney)) {
-    return "Предложи что-нибудь взамен.";
-  }
-
-  if (!(o.getCis.length || o.getMoney)) {
-    return "Выбери, что хочешь получить.";
-  }
-
-  return null;
-}
-
-function executeTrade(o) {
-  const from = getPlayer(o.from);
-  const to = getPlayer(o.to);
-
-  from.money += o.getMoney - o.giveMoney;
-  to.money += o.giveMoney - o.getMoney;
-
-  o.giveCis.forEach(ci => transferCompany(ci, from, to));
-  o.getCis.forEach(ci => transferCompany(ci, to, from));
-}
-
-async function respondTrade(token, o) {
-  const from = getPlayer(o.from);
-  const to = getPlayer(o.to);
-
-  let accept = false;
-
-  if (to.isAI) {
-    await wait(500, token);
-
-    const score = tradeScore(
-      to, from, o.giveCis, o.getCis, o.giveMoney, o.getMoney
-    );
-
-    accept = score >= 20 && to.money + o.giveMoney - o.getMoney >= 50;
-  } else {
-    const choice = await gameDialog(
-      token,
-      `🤝 ОБМЕН: ${from.name} → ${to.name}`,
-      `<div class="modal-info">
-        ${escapeHTML(from.name)} отдаёт:<br>
-        ${escapeHTML(formatCompanyList(o.giveCis))}
-        + $${o.giveMoney}<br><br>
-        ${escapeHTML(to.name)} (ты) отдаёшь:<br>
-        ${escapeHTML(formatCompanyList(o.getCis))}
-        + $${o.getMoney}<br><br>
-        Твой баланс: $${to.money}
-      </div>`,
-      [
-        { label: "[ ПРИНЯТЬ ]", value: "accept", kind: "primary" },
-        { label: "[ ОТКЛОНИТЬ ]", value: "decline" }
-      ]
-    );
-
-    accept = choice === "accept";
-  }
-
-  if (accept && validateOffer(o)) accept = false;
-
-  if (accept) {
-    executeTrade(o);
-    playSound("success");
-    addLog(
-      `🤝 Обмен ${from.name} ⇄ ${to.name}: ` +
-      `${formatCompanyList(o.giveCis)} + $${o.giveMoney} за ` +
-      `${formatCompanyList(o.getCis)} + $${o.getMoney}.`
-    );
-    updateUI();
-  } else {
-    playSound("error");
-    addLog(`🤝 ${to.name} отклонил обмен от ${from.name}.`);
-  }
-
-  await gameNotice(
-    token,
-    from,
-    accept ? "✓ ОБМЕН ПРИНЯТ" : "✗ ОБМЕН ОТКЛОНЁН",
-    `<div class="modal-info">${escapeHTML(to.name)}
-      ${accept ? "принял" : "отклонил"} предложение.</div>`
-  );
-
-  if (accept) {
-    for (const p of [from, to]) {
-      for (const sector of Object.keys(SECTOR_COUNTS)) {
-        await announceMonopoly(token, p, sector);
-      }
-    }
-  }
-
-  return accept;
-}
-
-async function openTradeDialog() {
-  if (!state || state.phase !== "ready" || state.gameOver || modalResolve) {
-    return;
-  }
-
-  const player = currentPlayer();
-  if (!player || player.isAI || player.bankrupt) return;
-
-  const token = sessionId;
-  state.phase = "management";
-  updateControls();
-
-  try {
-    const partners = activePlayers().filter(p => p.id !== player.id);
-
-    const pid = await gameDialog(
-      token,
-      "🤝 ОБМЕН",
-      `<div class="modal-info">С кем обменяться?</div>`,
-      [
-        ...partners.map(p => ({
-          label: `${p.marker} ${p.name}${p.isAI ? " [AI]" : ""} — ` +
-            `$${p.money}, компаний: ${p.companies.length}`,
-          value: p.id,
-          kind: "primary"
-        })),
-        { label: "[ ОТМЕНА ]", value: "cancel" }
-      ]
-    );
-
-    if (Number.isInteger(pid)) {
-      const partner = getPlayer(pid);
-
-      const checks = (owner, side) => owner.companies.length
-        ? owner.companies.map(ci => `
-            <label>
-              <input type="checkbox" data-side="${side}" value="${ci}">
-              ${escapeHTML(BOARD_DATA[ci].name)} ($${BOARD_DATA[ci].price}${
-                state.mortgagedCells[ci] ? ", в залоге" : ""})
-            </label>`).join("")
-        : `<div class="modal-info">Нет компаний</div>`;
-
-      const offer = await gameDialog(
-        token,
-        `🤝 ОБМЕН С ${partner.name}`,
-        `<div class="trade-section">Ты отдаёшь (баланс $${player.money}):</div>
-         <div class="quiz-options">${checks(player, "give")}</div>
-         <input type="number" id="trade-give-money" class="bid-input"
-           min="0" value="0" placeholder="Деньги от тебя">
-
-         <div class="trade-section">
-           Ты получаешь от ${escapeHTML(partner.name)}
-           (баланс $${partner.money}):
-         </div>
-         <div class="quiz-options">${checks(partner, "get")}</div>
-         <input type="number" id="trade-get-money" class="bid-input"
-           min="0" value="0" placeholder="Деньги от партнёра">
-
-         <div id="trade-warning" class="modal-warning"></div>`,
-        [
-          {
-            label: "[ ПРЕДЛОЖИТЬ ]",
-            kind: "primary",
-            value: () => {
-              const pick = side => [...$("modal-box").querySelectorAll(
-                `input[data-side="${side}"]:checked`
-              )].map(i => Number(i.value));
-
-              const o = {
-                from: player.id,
-                to: partner.id,
-                giveCis: pick("give"),
-                getCis: pick("get"),
-                giveMoney: Math.max(0,
-                  parseInt($("trade-give-money").value, 10) || 0),
-                getMoney: Math.max(0,
-                  parseInt($("trade-get-money").value, 10) || 0)
-              };
-
-              const error = validateOffer(o);
-
-              if (error) {
-                $("trade-warning").textContent = error;
-                return undefined;
-              }
-
-              return o;
-            }
-          },
-          { label: "[ ОТМЕНА ]", value: null }
-        ]
-      );
-
-      if (offer) await respondTrade(token, offer);
-    }
-
-    assertSession(token);
-
-    state.phase = "ready";
-    updateUI();
-    saveGame(true);
-  } catch (error) {
-    reportError(error);
-  }
-}
-
-// ==================== ДЕЙСТВИЯ БОТОВ: ОБМЕН И АУКЦИОН ====================
-
-function buildAIOffer(player) {
-  for (const sector of Object.keys(SECTOR_COUNTS)) {
-    const all = sectorCompanies(sector);
-    const mine = all.filter(ci =>
-      player.companies.includes(ci) && !state.mortgagedCells[ci]
-    );
-    const missing = all.filter(ci => !player.companies.includes(ci));
-
-    if (mine.length !== all.length - 1 || missing.length !== 1) continue;
-
-    const ci = missing[0];
-    const owner = getPlayer(getCellOwnerId(ci));
-    if (!owner || owner.bankrupt) continue;
-
-    for (const k of [2.2, 1.7, 1.3]) {
-      const m = Math.floor(BOARD_DATA[ci].price * k / 10) * 10;
-
-      if (player.money - m >= 100) {
-        return {
-          from: player.id,
-          to: owner.id,
-          giveCis: [],
-          getCis: [ci],
-          giveMoney: m,
-          getMoney: 0
-        };
-      }
-    }
-  }
-
-  return null;
-}
-
-async function aiManage(token, player) {
-  if (!state.tradeCooldown) state.tradeCooldown = {};
-  const cd = state.tradeCooldown;
-
-  // Нехватка денег: бот выставляет самую дешёвую компанию на аукцион.
-  if (player.money < 150) {
-    const sellable = player.companies
-      .filter(ci => !state.mortgagedCells[ci] && !state.buildings[ci]?.houses)
-      .sort((a, b) => BOARD_DATA[a].price - BOARD_DATA[b].price);
-
-    if (sellable.length && activePlayers().length > 1) {
-      const ci = sellable[0];
-
-      addLog(`🔨 ${player.name} выставляет ${BOARD_DATA[ci].name} на аукцион.`);
-      await wait(500, token);
-      await runAuction(token, player, ci, BOARD_DATA[ci]);
-      return;
-    }
-  }
-
-  // Бот предлагает обмен, если нужна одна компания до монополии.
-  if (
-    activePlayers().length > 1 &&
-    state.turnNumber - (cd[player.id] ?? -99) >= 5 &&
-    Math.random() < 0.6
-  ) {
-    const offer = buildAIOffer(player);
-
-    if (offer) {
-      cd[player.id] = state.turnNumber;
-
-      const to = getPlayer(offer.to);
-
-      addLog(
-        `🤝 ${player.name} предлагает ${to.name}: ` +
-        `$${offer.giveMoney} за ${formatCompanyList(offer.getCis)}.`
-      );
-
-      await wait(500, token);
-      await respondTrade(token, offer);
-    }
-  }
 }
 
 // ==================== ВИКТОРИНА ====================
@@ -1979,8 +1515,7 @@ async function handleCompany(token, player, ci, cell) {
 
         await announceMonopoly(token, player, cell.sector);
       } else {
-        addLog(`⏭ ${player.name} отказался от ${cell.name}.`);
-        await runAuction(token, null, ci, cell);
+        addLog(`⏭ ${player.name} пропустил ${cell.name}.`);
       }
 
       return;
@@ -2160,11 +1695,6 @@ async function showPurchaseDialog(token, player, ci, cell) {
         kind: "primary"
       },
       {
-        label: "[ АУКЦИОН ]",
-        value: "auction",
-        kind: "primary"
-      },
-      {
         label: "[ ПРОПУСТИТЬ ]",
         value: "skip"
       }
@@ -2178,11 +1708,6 @@ async function showPurchaseDialog(token, player, ci, cell) {
     addLog(`💼 ${player.name} купил ${cell.name} за $${cell.price}.`);
 
     await announceMonopoly(token, player, cell.sector);
-    return;
-  }
-
-  if (choice === "auction") {
-    await runAuction(token, null, ci, cell);
     return;
   }
 
@@ -3173,10 +2698,6 @@ function init() {
       void skipTurn();
     });
 
-    $("trade-btn").addEventListener("click", () => {
-      void openTradeDialog();
-    });
-
     $("stats-btn").addEventListener("click", showStats);
     $("help-game-btn").addEventListener("click", showHelp);
 
@@ -3232,4 +2753,3 @@ if (document.readyState === "loading") {
 } else {
  init();
 }
-
