@@ -655,27 +655,13 @@ input[type="checkbox"] {
   .num-btn {
     padding: 7px 14px;
   }
-}
 
 
-.bid-input {
-  width: 100%;
-  margin: 6px 0;
-  padding: 8px;
-  background: #05080c;
-  color: var(--text);
-  border: 1px solid var(--border);
-}
-
-.trade-section {
-  margin: 12px 0 6px;
-  color: var(--green);
-  font-size: 12px;
-  font-weight: bold;
-}
-
-.modal-box .quiz-options {
-  max-height: 150px;
-  overflow-y: auto;
-}
-
+/* ===== Квадратное поле 11x11, версия для компьютера ===== */
+.board-area{min-width:0;width:min(100%,calc(100vh - 24px));aspect-ratio:1/1;margin:0 auto;align-self:center}
+.board{grid-template-columns:repeat(11,minmax(0,1fr));grid-template-rows:repeat(11,minmax(0,1fr));aspect-ratio:1/1;gap:2px}
+.center-panel{top:9.0909%;right:9.0909%;bottom:9.0909%;left:9.0909%}
+.cell-name{font-size:8px;line-height:1.1}
+.cell-price,.cell-owner{font-size:7px}
+@media (min-width:1100px){.cell-name{font-size:10px}.cell-price,.cell-owner{font-size:9px}.cell-color{height:9px}.center-panel{padding:18px}.controls button{padding:8px 14px;font-size:12px}#dice-canvas{width:100px;height:100px}}
+@media (min-width:1600px){.cell-name{font-size:12px}.cell-price,.cell-owner{font-size:10px}}
