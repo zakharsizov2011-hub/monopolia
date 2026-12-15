@@ -297,24 +297,6 @@ const START_BONUS = 200;
 const SAVE_KEY = "it_monopoly_save";
 const SAVE_VERSION = 2;
 
-const GRID_COLS = 11;
-const GRID_ROWS = 11;
-(function padBoard() {
-  const TARGET = 40;
-  const tpl = BOARD_DATA.filter(c => c.type !== "start");
-  const kinds = {};
-  tpl.forEach(c => { (kinds[c.type] = kinds[c.type] || []).push(c); });
-  const companies = kinds.company || [];
-  let n = 0;
-  while (BOARD_DATA.length < TARGET) {
-    const src = companies[n % companies.length];
-    const copy = Object.assign({}, src, { name: src.name + " " + (Math.floor(n / companies.length) + 2) });
-    const at = Math.min(BOARD_DATA.length - 1, 2 + n * 3);
-    BOARD_DATA.splice(at, 0, copy);
-    n++;
-  }
-})();
-
 const BOARD_SIZE = BOARD_DATA.length;
 
 const SECTOR_COUNTS = BOARD_DATA.reduce((counts, cell) => {
@@ -325,7 +307,14 @@ const SECTOR_COUNTS = BOARD_DATA.reduce((counts, cell) => {
   return counts;
 }, {});
 
-// Старт слева сверху, движение против часовой стрелки: вниз по левой стороне.
+// Размер сетки вычисляется из числа клеток (периметр = 2*(cols+rows)-4).
+let GRID_COLS = 2, GRID_ROWS = 2;
+for (let r = 2; r <= BOARD_SIZE; r++) {
+  const c = BOARD_SIZE / 2 + 2 - r;
+  if (c >= r && Number.isInteger(c)) { GRID_COLS = c; GRID_ROWS = r; }
+}
+
+// Старт слева сверху, ход против часовой стрелки.
 const GRID_POSITIONS = [];
 for (let row = 0; row < GRID_ROWS; row++) GRID_POSITIONS.push([0, row]);
 for (let col = 1; col < GRID_COLS; col++) GRID_POSITIONS.push([col, GRID_ROWS - 1]);
@@ -764,6 +753,8 @@ function buildBoard() {
 
   const board = $("board");
   board.innerHTML = "";
+  board.style.gridTemplateColumns = `repeat(${GRID_COLS}, 1fr)`;
+  board.style.gridTemplateRows = `repeat(${GRID_ROWS}, 1fr)`;
 
   BOARD_DATA.forEach((data, idx) => {
     const [col, row] = GRID_POSITIONS[idx];
